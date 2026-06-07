@@ -1,0 +1,10 @@
+crewai>=0.28.0
+crewai-tools
+pandas
+numpy
+scikit-learn
+streamlit
+plotly
+openpyxl
+python-dotenv
+joblib

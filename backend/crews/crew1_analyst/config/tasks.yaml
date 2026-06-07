@@ -1,0 +1,86 @@
+data_ingestion_task:
+  description: >
+    Load the cleaned SCF 2022 dataset and produce a formal data contract.
+
+    Steps:
+    1. Call the "Validate Dataset and Create Contract" tool (pass any string
+       as input — the tool loads the file automatically).
+    2. The tool will validate shape, column names, missing values, and data
+       types, then write outputs/dataset_contract.json.
+    3. Report back: number of rows and columns found, total missing values,
+       and confirm the contract file was created.
+  expected_output: >
+    A short summary confirming: (a) how many rows and columns were loaded,
+    (b) total missing value count, (c) that outputs/dataset_contract.json
+    was successfully written. No need to list every column — just the
+    headline validation results.
+  agent: data_ingestion_agent
+
+eda_task:
+  description: >
+    Using the validated dataset from the previous step, generate a full
+    exploratory data analysis report.
+
+    Steps:
+    1. Call the "Generate EDA Report" tool (pass any string — it loads data
+       automatically).
+    2. The tool generates outputs/eda_report.html containing:
+       - Distribution histograms for all 6 pct_* allocation columns
+       - Mean allocation by age group (20-35, 36-50, 51-65, 65+)
+       - Mean allocation by risk tolerance profile
+       - Mean allocation by education level (1-4)
+       - Mean allocation by income quartile (Q1-Q4)
+       - Correlation heatmap of numeric features
+    3. After the tool confirms success, summarise the 3 most significant
+       patterns you observe from the statistics returned by the tool.
+  expected_output: >
+    Confirmation that outputs/eda_report.html was saved, followed by
+    a 3-bullet summary of the most important patterns: e.g., which
+    demographic group allocates most to stocks, how risk tolerance
+    correlates with allocation, and the dominant asset class.
+  agent: eda_agent
+
+business_insights_task:
+  description: >
+    Using the EDA statistics from previous tasks, write a complete
+    insights report as outputs/insights.md.
+
+    Steps:
+    1. Call the "Compute Portfolio Statistics" tool to retrieve the
+       detailed demographic breakdowns and class distribution data.
+    2. Write a full markdown report with these EXACT six sections:
+
+    ## 1. Why Real Estate Dominates (57%) and Retirement (29%)
+    Explain the structural, economic, and tax reasons behind this
+    concentration. Reference the actual percentages from the tool output.
+
+    ## 2. The Stock Investor Profile
+    Describe which demographic (age, income, education, risk tolerance)
+    over-indexes on stock holdings. Use specific percentages.
+
+    ## 3. The Retirement Saver Profile
+    Describe which demographic over-indexes on retirement accounts.
+    Use specific percentages.
+
+    ## 4. Class Imbalance Warning
+    List all 6 asset classes with their mean allocations. Highlight
+    bonds, mutual funds, and deposits as severely underrepresented
+    (each under 2%).
+
+    ## 5. Model Implications
+    Explain in plain language how this imbalance affects the ML model's
+    prediction accuracy per asset class. Mention that R2 and MAE will
+    vary significantly across classes.
+
+    ## 6. Model Card Recommendation
+    Write 3-4 bullet points that should appear in the model card
+    documenting these limitations for any product team deploying this
+    model.
+
+    Your final answer must be the complete markdown text, starting with
+    a top-level heading: # SCF 2022 Portfolio Analysis — Business Insights
+  expected_output: >
+    The complete markdown content of the insights report, beginning with
+    # SCF 2022 Portfolio Analysis — Business Insights and containing all
+    six sections with data-backed analysis and specific percentage figures.
+  agent: business_insights_agent

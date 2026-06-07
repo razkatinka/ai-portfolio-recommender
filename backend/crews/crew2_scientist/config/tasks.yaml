@@ -1,0 +1,114 @@
+feature_engineering_task:
+  description: >
+    Examine the preprocessing pipeline embedded in the trained model and
+    document all feature engineering decisions.
+
+    Steps:
+    1. Call the "Get Feature Engineering Summary" tool (pass any string).
+    2. The tool loads backend/models/model.pkl and extracts the fitted
+       ColumnTransformer — showing the actual categories learned by
+       OneHotEncoder and the mean/std learned by StandardScaler.
+    3. Write outputs/feature_engineering_report.md with these sections:
+       ## 1. Overview
+       Brief summary of the pipeline design and why a ColumnTransformer
+       was used instead of a single scaler.
+       ## 2. Categorical Features — OneHotEncoder
+       List both encoded columns (occupation_type, race_category) with
+       their actual category values. Explain handle_unknown="ignore".
+       ## 3. Numeric Features — StandardScaler
+       List all 4 scaled columns with their fitted mean and std.
+       Explain why scaling matters for LinearRegression.
+       ## 4. Binary Features — Passthrough
+       List the 5 binary flags and explain why scaling would harm them.
+       ## 5. Excluded Feature — net_worth
+       Explain data leakage: net_worth is partially determined BY the
+       portfolio, so including it would let the model cheat.
+       ## 6. Pipeline Design Rationale
+       Explain why saving the full Pipeline (preprocessor + model) as
+       one artifact prevents train/test leakage at inference time.
+    Your final answer must be the complete markdown content starting with
+    # Feature Engineering Report — SCF 2022 Portfolio Model
+  expected_output: >
+    The complete markdown text of the feature engineering report, beginning
+    with # Feature Engineering Report — SCF 2022 Portfolio Model and
+    containing all 6 sections with data from the tool output.
+  agent: feature_engineering_agent
+
+modeling_task:
+  description: >
+    Load the saved Random Forest model, retrain Linear Regression as a
+    baseline, compare both on the held-out test set, and extract feature
+    importance from the Random Forest.
+
+    Steps:
+    1. Call the "Get Model Performance and Feature Importance" tool.
+    2. The tool reconstructs the same 80/20 test split (random_state=42),
+       evaluates both models per asset class, and groups RF feature
+       importances by original column name.
+    3. Write outputs/model_comparison.md with these sections:
+       ## 1. Model Selection Process
+       Explain why two models were compared and what "MultiOutputRegressor"
+       means (one estimator trained per target column).
+       ## 2. Per-Class Metrics — Both Models
+       Present the full metrics table from the tool (RMSE, MAE, R² per class).
+       Explain that high R² on real_estate/retirement is expected because
+       those classes dominate the data distribution.
+       ## 3. Overall Comparison
+       Show mean R² and mean MAE for both models. Conclude why Random Forest
+       wins (state the actual numbers from the tool).
+       ## 4. Random Forest Feature Importance
+       Present the ranked feature importance table from the tool.
+       Identify the top 3 most important features and explain why they
+       make intuitive sense for predicting investment allocation.
+       ## 5. Why Linear Regression Falls Short
+       Explain why a linear model cannot capture the non-linear relationships
+       in demographic data (e.g., income × risk × age interactions).
+    Your final answer must be the complete markdown content starting with
+    # Model Comparison Report — SCF 2022 Portfolio Model
+  expected_output: >
+    The complete markdown text of the model comparison report, beginning
+    with # Model Comparison Report — SCF 2022 Portfolio Model and
+    containing all 5 sections with actual metric values from the tool.
+  agent: modeling_agent
+
+evaluation_task:
+  description: >
+    Using the feature engineering and modeling results from previous tasks,
+    generate the final evaluation report and model card.
+
+    Steps:
+    1. Call the "Generate Evaluation Artifacts" tool.
+    2. The tool creates:
+       - outputs/feature_importance_chart.html  (interactive Plotly bar chart)
+       - outputs/model_card.md  (auto-generated with all required fields)
+    3. After the tool confirms success, write outputs/evaluation_report.md
+       with these sections:
+       ## 1. Executive Summary
+       One paragraph: what the model does, its best metric (mean R²=0.573),
+       and the key caveat (class imbalance).
+       ## 2. Full Metrics Table
+       Include the complete per-class table from the tool output.
+       ## 3. Why R²=0.573 is Acceptable
+       Explain the context: behavioral finance prediction is inherently noisy
+       (human investment decisions are not fully determined by demographics).
+       Compare to naive baseline (predicting mean allocation for every user).
+       ## 4. Per-Class Analysis
+       For each asset class, explain whether its R² is high/low and WHY
+       (connect to class imbalance, data distribution).
+       ## 5. Feature Importance Findings
+       Summarise which features drive predictions most and what that implies
+       about the model's internal logic.
+       ## 6. Known Limitations
+       U.S.-centric data, cross-sectional snapshot, class imbalance impact
+       on minority class predictions, survey measurement error.
+       ## 7. Recommended Next Steps
+       3 concrete improvements: e.g., collect more data on minority classes,
+       experiment with Dirichlet regression, add temporal data.
+    Your final answer must be the complete markdown content starting with
+    # Evaluation Report — SCF 2022 Portfolio Allocation Model
+  expected_output: >
+    Confirmation that outputs/feature_importance_chart.html and
+    outputs/model_card.md were generated by the tool, followed by
+    the complete markdown text of the evaluation report starting with
+    # Evaluation Report — SCF 2022 Portfolio Allocation Model
+  agent: evaluation_agent

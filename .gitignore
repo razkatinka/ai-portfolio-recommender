@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+dist/
+build/
+
+# Environment
+.env
+*.env
+
+# Large data files (keep processed CSVs tracked, but not raw Excel)
+data/raw/
+*.xlsx
+
+# Empty scaffold directories
+backend/data/
+
+# Trained model artifacts
+backend/models/*.joblib
+backend/models/*.pkl
+
+# Generated outputs
+outputs/
+
+# IDE
+.vscode/
+.idea/
+*.code-workspace
+.cursor/
+
+# OS
+.DS_Store
+Thumbs.db
