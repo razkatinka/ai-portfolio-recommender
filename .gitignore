@@ -10,9 +10,6 @@ build/
 .env
 *.env
 
-# Large data files (keep processed CSVs tracked, but not raw Excel)
-data/raw/
-*.xlsx
 
 # Empty scaffold directories
 backend/data/

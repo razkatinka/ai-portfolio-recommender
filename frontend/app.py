@@ -21,6 +21,7 @@ _PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(_PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(_PROJECT_ROOT))
 
+import streamlit.components.v1 as components
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
@@ -50,7 +51,7 @@ TARGET_COLS  = [
     "pct_deposits", "pct_real_estate", "pct_retirement",
 ]
 ASSET_LABELS = ["Stocks", "Bonds", "Mutual Funds", "Deposits", "Real Estate", "Retirement"]
-ASSET_COLORS = ["#d4ff5e", "#4cc9f0", "#f72585", "#7209b7", "#3a86ff", "#fb8500"]
+ASSET_COLORS = ["#00dbe9", "#4cc9f0", "#f72585", "#7209b7", "#3a86ff", "#fb8500"]
 
 # is_married in the SCF data uses 1=married, 2=not married (not 0/1)
 MARRIED_MAP = {"Married": 1, "Not married": 2}
@@ -151,130 +152,455 @@ def _similar_profiles(user_input: dict, df: pd.DataFrame) -> tuple[dict, int]:
     return {c: round(float(means[c]), 2) for c in TARGET_COLS}, -len(df)
 
 
-# ── CSS theme ─────────────────────────────────────────────────────────────────
+# ── Stitch HTML template ──────────────────────────────────────────────────────
+# Placeholders: {{AGE}}, {{INCOME}}, {{RISK_PROFILE}},
+#   {{PCT_STOCKS/BONDS/MUTUAL/DEPOSITS/REALESTATE/RETIREMENT}},
+#   {{TOP_PCT}}, {{TOP_ASSET}},
+#   {{OFF_BONDS/MUTUAL/DEPOSITS/REALESTATE/RETIREMENT}}
+
+STITCH_HTML_TEMPLATE = """<!DOCTYPE html>
+<html class="dark" lang="en">
+<head>
+<meta charset="utf-8">
+<meta content="width=device-width, initial-scale=1.0" name="viewport">
+<title>Investment Portfolio Results</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300..700&family=Geist:wght@100..900&family=JetBrains+Mono:wght@100..800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet">
+<style>
+  body { font-family: 'Geist', sans-serif; background-color: #0e1322; }
+  .glass-card { background: #1a1f2f; border: 1px solid #2f3445; transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1); }
+  .glass-card:hover { border-color: #00dbe9; box-shadow: 0 0 20px rgba(0, 219, 233, 0.1); }
+  .donut-segment { transition: stroke-dashoffset 1s ease-in-out; }
+  @keyframes slideUpFade { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
+  .animate-card { animation: slideUpFade 0.6s ease-out forwards; opacity: 0; }
+</style>
+</head>
+<body class="min-h-screen" style="background-color:#0e1322;color:#e8eaf0;">
+
+<header class="w-full top-0 sticky backdrop-blur-md border-b z-50 flex justify-between items-center px-6 py-3"
+        style="background-color:rgba(14,19,34,0.85);border-color:#2f3445;">
+  <h1 class="font-semibold" style="font-size:20px;color:#00dbe9;">Portfolio Recommender</h1>
+</header>
+
+<main class="mx-auto px-6 py-12 space-y-12 pb-32" style="max-width:1280px;">
+
+  <!-- Profile Summary Bar -->
+  <section class="flex flex-wrap gap-3 pb-2 animate-card" style="animation-delay:0s;">
+    <div class="glass-card rounded-xl px-6 py-3 flex items-center gap-3">
+      <span style="color:#6b7a99;font-size:0.85rem;">Age</span>
+      <span id="profile-age" style="color:#00dbe9;font-weight:600;">{{AGE}} Years</span>
+    </div>
+    <div class="glass-card rounded-xl px-6 py-3 flex items-center gap-3">
+      <span style="color:#6b7a99;font-size:0.85rem;">Income</span>
+      <span id="profile-income" style="color:#00dbe9;font-weight:600;">${{INCOME}}k / Year</span>
+    </div>
+    <div class="glass-card rounded-xl px-6 py-3 flex items-center gap-3">
+      <span style="color:#6b7a99;font-size:0.85rem;">Risk Profile</span>
+      <span id="profile-risk" style="color:#00dbe9;font-weight:600;">{{RISK_PROFILE}}</span>
+    </div>
+  </section>
+
+  <!-- Donut Chart + Progress Bars -->
+  <div class="grid gap-6" style="grid-template-columns: 7fr 5fr;">
+
+    <!-- Donut Chart -->
+    <div class="glass-card rounded-xl p-12 flex flex-col items-center animate-card" style="animation-delay:0.1s;">
+      <h2 class="font-semibold mb-6" style="font-size:24px;color:#e8eaf0;">Asset Allocation</h2>
+      <div class="relative" style="width:256px;height:256px;">
+        <svg class="w-full h-full" style="transform:rotate(-90deg);" viewBox="0 0 36 36">
+          <!-- Background ring -->
+          <circle cx="18" cy="18" fill="none" r="16" stroke="#2f3445" stroke-width="3"></circle>
+          <!-- Stocks -->
+          <circle class="donut-segment" cx="18" cy="18" fill="none" r="16"
+            stroke="#00dbe9"
+            stroke-dasharray="{{PCT_STOCKS}} 100"
+            stroke-width="3.5"></circle>
+          <!-- Bonds -->
+          <circle class="donut-segment" cx="18" cy="18" fill="none" r="16"
+            stroke="#ffffff"
+            stroke-dasharray="{{PCT_BONDS}} 100"
+            stroke-dashoffset="-{{OFF_BONDS}}"
+            stroke-width="3.5"></circle>
+          <!-- Mutual Funds -->
+          <circle class="donut-segment" cx="18" cy="18" fill="none" r="16"
+            stroke="#006970"
+            stroke-dasharray="{{PCT_MUTUAL}} 100"
+            stroke-dashoffset="-{{OFF_MUTUAL}}"
+            stroke-width="3.5"></circle>
+          <!-- Deposits -->
+          <circle class="donut-segment" cx="18" cy="18" fill="none" r="16"
+            stroke="#3a4666"
+            stroke-dasharray="{{PCT_DEPOSITS}} 100"
+            stroke-dashoffset="-{{OFF_DEPOSITS}}"
+            stroke-width="3.5"></circle>
+          <!-- Real Estate -->
+          <circle class="donut-segment" cx="18" cy="18" fill="none" r="16"
+            stroke="#849495"
+            stroke-dasharray="{{PCT_REALESTATE}} 100"
+            stroke-dashoffset="-{{OFF_REALESTATE}}"
+            stroke-width="3.5"></circle>
+          <!-- Retirement -->
+          <circle class="donut-segment" cx="18" cy="18" fill="none" r="16"
+            stroke="#525e7f"
+            stroke-dasharray="{{PCT_RETIREMENT}} 100"
+            stroke-dashoffset="-{{OFF_RETIREMENT}}"
+            stroke-width="3.5"></circle>
+        </svg>
+        <!-- Center label -->
+        <div class="absolute inset-0 flex flex-col items-center justify-center">
+          <span style="font-size:40px;font-weight:700;color:#ffffff;line-height:1;">{{TOP_PCT}}%</span>
+          <span style="color:#00dbe9;text-transform:uppercase;font-size:0.85rem;margin-top:4px;">{{TOP_ASSET}}</span>
+        </div>
+      </div>
+      <!-- Legend -->
+      <div class="mt-6 w-full" style="display:grid;grid-template-columns:repeat(3,1fr);gap:0.75rem;">
+        <div style="display:flex;align-items:center;gap:6px;"><div style="width:8px;height:8px;border-radius:50%;background:#00dbe9;flex-shrink:0;"></div><span style="font-size:0.75rem;color:#e8eaf0;text-transform:uppercase;">Stocks</span></div>
+        <div style="display:flex;align-items:center;gap:6px;"><div style="width:8px;height:8px;border-radius:50%;background:#ffffff;flex-shrink:0;"></div><span style="font-size:0.75rem;color:#e8eaf0;text-transform:uppercase;">Bonds</span></div>
+        <div style="display:flex;align-items:center;gap:6px;"><div style="width:8px;height:8px;border-radius:50%;background:#006970;flex-shrink:0;"></div><span style="font-size:0.75rem;color:#e8eaf0;text-transform:uppercase;">Mutual Funds</span></div>
+        <div style="display:flex;align-items:center;gap:6px;"><div style="width:8px;height:8px;border-radius:50%;background:#3a4666;flex-shrink:0;"></div><span style="font-size:0.75rem;color:#e8eaf0;text-transform:uppercase;">Deposits</span></div>
+        <div style="display:flex;align-items:center;gap:6px;"><div style="width:8px;height:8px;border-radius:50%;background:#849495;flex-shrink:0;"></div><span style="font-size:0.75rem;color:#e8eaf0;text-transform:uppercase;">Real Estate</span></div>
+        <div style="display:flex;align-items:center;gap:6px;"><div style="width:8px;height:8px;border-radius:50%;background:#525e7f;flex-shrink:0;"></div><span style="font-size:0.75rem;color:#e8eaf0;text-transform:uppercase;">Retirement</span></div>
+      </div>
+    </div>
+
+    <!-- Progress Bars -->
+    <div class="glass-card rounded-xl p-12 animate-card" style="animation-delay:0.2s;">
+      <h3 class="font-semibold mb-6" style="font-size:20px;color:#e8eaf0;">Allocation Details</h3>
+      <div style="display:flex;flex-direction:column;gap:1rem;">
+
+        <div>
+          <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
+            <span style="color:#e8eaf0;font-size:0.9rem;">Stocks</span>
+            <span style="color:#00dbe9;font-size:0.9rem;font-weight:600;">{{PCT_STOCKS}}%</span>
+          </div>
+          <div style="width:100%;background:#2f3445;height:8px;border-radius:999px;overflow:hidden;">
+            <div style="background:#00dbe9;height:100%;border-radius:999px;width:{{PCT_STOCKS}}%;"></div>
+          </div>
+        </div>
+
+        <div>
+          <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
+            <span style="color:#e8eaf0;font-size:0.9rem;">Bonds</span>
+            <span style="color:#00dbe9;font-size:0.9rem;font-weight:600;">{{PCT_BONDS}}%</span>
+          </div>
+          <div style="width:100%;background:#2f3445;height:8px;border-radius:999px;overflow:hidden;">
+            <div style="background:#00dbe9;height:100%;border-radius:999px;width:{{PCT_BONDS}}%;"></div>
+          </div>
+        </div>
+
+        <div>
+          <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
+            <span style="color:#e8eaf0;font-size:0.9rem;">Mutual Funds</span>
+            <span style="color:#00dbe9;font-size:0.9rem;font-weight:600;">{{PCT_MUTUAL}}%</span>
+          </div>
+          <div style="width:100%;background:#2f3445;height:8px;border-radius:999px;overflow:hidden;">
+            <div style="background:#00dbe9;height:100%;border-radius:999px;width:{{PCT_MUTUAL}}%;"></div>
+          </div>
+        </div>
+
+        <div>
+          <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
+            <span style="color:#e8eaf0;font-size:0.9rem;">Deposits</span>
+            <span style="color:#00dbe9;font-size:0.9rem;font-weight:600;">{{PCT_DEPOSITS}}%</span>
+          </div>
+          <div style="width:100%;background:#2f3445;height:8px;border-radius:999px;overflow:hidden;">
+            <div style="background:#00dbe9;height:100%;border-radius:999px;width:{{PCT_DEPOSITS}}%;"></div>
+          </div>
+        </div>
+
+        <div>
+          <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
+            <span style="color:#e8eaf0;font-size:0.9rem;">Real Estate</span>
+            <span style="color:#00dbe9;font-size:0.9rem;font-weight:600;">{{PCT_REALESTATE}}%</span>
+          </div>
+          <div style="width:100%;background:#2f3445;height:8px;border-radius:999px;overflow:hidden;">
+            <div style="background:#00dbe9;height:100%;border-radius:999px;width:{{PCT_REALESTATE}}%;"></div>
+          </div>
+        </div>
+
+        <div>
+          <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
+            <span style="color:#e8eaf0;font-size:0.9rem;">Retirement</span>
+            <span style="color:#00dbe9;font-size:0.9rem;font-weight:600;">{{PCT_RETIREMENT}}%</span>
+          </div>
+          <div style="width:100%;background:#2f3445;height:8px;border-radius:999px;overflow:hidden;">
+            <div style="background:#00dbe9;height:100%;border-radius:999px;width:{{PCT_RETIREMENT}}%;"></div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+
+</main>
+</body>
+</html>"""
+
+
+def _build_stitch_html(prediction: dict, user_input: dict) -> str:
+    """Inject live prediction values into the Stitch HTML template."""
+    pct_s   = round(prediction["pct_stocks"],       1)
+    pct_b   = round(prediction["pct_bonds"],        1)
+    pct_m   = round(prediction["pct_mutual_funds"], 1)
+    pct_d   = round(prediction["pct_deposits"],     1)
+    pct_r   = round(prediction["pct_real_estate"],  1)
+    pct_ret = round(prediction["pct_retirement"],   1)
+
+    # Cumulative donut offsets — each segment starts where the previous ended
+    off_b   = round(pct_s,                         1)
+    off_m   = round(pct_s + pct_b,                 1)
+    off_d   = round(pct_s + pct_b + pct_m,         1)
+    off_r   = round(pct_s + pct_b + pct_m + pct_d, 1)
+    off_ret = round(pct_s + pct_b + pct_m + pct_d + pct_r, 1)
+
+    # Center label — dominant asset class
+    allocs   = {"STOCKS": pct_s, "BONDS": pct_b, "MUTUAL FUNDS": pct_m,
+                "DEPOSITS": pct_d, "REAL ESTATE": pct_r, "RETIREMENT": pct_ret}
+    top_asset = max(allocs, key=allocs.get)
+    top_pct   = int(allocs[top_asset])
+
+    # Risk label
+    if user_input["accepts_high_risk"]:
+        risk = "High Risk"
+    elif user_input["avoids_all_risk"]:
+        risk = "No Risk"
+    else:
+        risk = "Moderate"
+
+    income_k = round(user_input["annual_income"] / 1000)
+
+    return (STITCH_HTML_TEMPLATE
+        .replace("{{AGE}}",            str(user_input["age"]))
+        .replace("{{INCOME}}",         str(income_k))
+        .replace("{{RISK_PROFILE}}",   risk)
+        .replace("{{PCT_STOCKS}}",     str(pct_s))
+        .replace("{{PCT_BONDS}}",      str(pct_b))
+        .replace("{{PCT_MUTUAL}}",     str(pct_m))
+        .replace("{{PCT_DEPOSITS}}",   str(pct_d))
+        .replace("{{PCT_REALESTATE}}", str(pct_r))
+        .replace("{{PCT_RETIREMENT}}", str(pct_ret))
+        .replace("{{TOP_PCT}}",        str(top_pct))
+        .replace("{{TOP_ASSET}}",      top_asset)
+        .replace("{{OFF_BONDS}}",      str(off_b))
+        .replace("{{OFF_MUTUAL}}",     str(off_m))
+        .replace("{{OFF_DEPOSITS}}",   str(off_d))
+        .replace("{{OFF_REALESTATE}}", str(off_r))
+        .replace("{{OFF_RETIREMENT}}", str(off_ret))
+    )
+
+
+# ── CSS theme (Stitch design) ─────────────────────────────────────────────────
 
 def _inject_css() -> None:
     st.markdown("""
 <style>
-/* Global background */
-[data-testid="stAppViewContainer"],
-[data-testid="stHeader"] {
-    background-color: #0a0e1a;
+/* ── Geist font ── */
+@import url('https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&display=swap');
+
+/* ── Entry animation ── */
+@keyframes slideUpFade {
+    from { opacity: 0; transform: translateY(18px); }
+    to   { opacity: 1; transform: translateY(0); }
 }
+
+/* ── Global background + font ── */
+[data-testid="stAppViewContainer"] {
+    background-color: #0e1322;
+    font-family: 'Geist', -apple-system, BlinkMacSystemFont, sans-serif;
+}
+* { font-family: 'Geist', -apple-system, BlinkMacSystemFont, sans-serif !important; }
+
+/* ── Sticky header with backdrop blur ── */
+[data-testid="stHeader"] {
+    background-color: rgba(14, 19, 34, 0.85) !important;
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border-bottom: 1px solid #2f3445;
+}
+
 .main .block-container {
     padding-top: 2rem;
     max-width: 1100px;
+    padding-bottom: 5rem;
 }
 
-/* Headings */
-h1, h2, h3, h4 { color: #e8eaf0 !important; }
+/* ── Typography ── */
+h1, h2, h3, h4 { color: #e8eaf0 !important; letter-spacing: -0.01em; }
 
-/* Widget labels */
+/* ── Widget labels ── */
 label,
 p[data-testid="stWidgetLabel"],
 .stRadio > label,
 .stSelectbox > label,
 .stSlider > label,
 .stNumberInput > label {
-    color: #b0b8d0 !important;
-    font-size: 0.9rem !important;
+    color: #a0aec0 !important;
+    font-size: 0.875rem !important;
+    font-weight: 500 !important;
 }
 
-/* Radio text */
+/* ── Radio + selectbox text ── */
 .stRadio [data-testid="stMarkdownContainer"] p { color: #e8eaf0 !important; }
-
-/* Selectbox dropdown */
 .stSelectbox [data-testid="stMarkdownContainer"] p { color: #e8eaf0 !important; }
 
-/* Number input */
+/* ── Number input ── */
 [data-testid="stNumberInput"] input {
-    background-color: #12182b !important;
+    background-color: #1a1f2f !important;
     color: #e8eaf0 !important;
-    border-color: #2a3454 !important;
+    border-color: #2f3445 !important;
+    border-radius: 8px !important;
 }
 
-/* Primary button (Start Over) */
+/* ── Start Over button ── */
 [data-testid="stButton"] > button {
-    background-color: #1e2840;
-    color: #d4ff5e;
-    font-weight: 600;
-    border: 1px solid #d4ff5e;
-    border-radius: 8px;
-    font-size: 0.9rem;
-    padding: 0.4rem 1rem;
-}
-[data-testid="stButton"] > button:hover {
-    background-color: #2a3a60;
-}
-
-/* Form submit button */
-[data-testid="stFormSubmitButton"] > button {
-    background-color: #d4ff5e;
-    color: #0a0e1a;
+    background-color: #00dbe9;
+    color: #0e1322;
     font-weight: 700;
     border: none;
-    border-radius: 8px;
+    border-radius: 9999px;
+    font-size: 0.9rem;
+    padding: 0.45rem 1.3rem;
+    transition: background-color 0.2s, box-shadow 0.2s, transform 0.15s;
+}
+[data-testid="stButton"] > button:hover {
+    background-color: #00c5d2;
+    transform: translateY(-1px);
+    box-shadow: 0 4px 18px rgba(0, 219, 233, 0.35);
+}
+
+/* ── Form submit button ── */
+[data-testid="stFormSubmitButton"] > button {
+    background-color: #00dbe9;
+    color: #0e1322;
+    font-weight: 700;
+    border: none;
+    border-radius: 12px;
     font-size: 1rem;
-    padding: 0.65rem 1rem;
+    padding: 0.7rem 1rem;
+    transition: background-color 0.2s, box-shadow 0.2s, transform 0.15s;
+    letter-spacing: 0.01em;
 }
 [data-testid="stFormSubmitButton"] > button:hover {
-    background-color: #c0ef30;
+    background-color: #00c5d2;
+    transform: translateY(-1px);
+    box-shadow: 0 4px 22px rgba(0, 219, 233, 0.35);
 }
 
-/* Metric cards */
+/* ── Metric cards ── */
 [data-testid="stMetric"] {
-    background-color: #12182b;
-    border-radius: 10px;
-    padding: 1rem 1.2rem;
-    border: 1px solid #2a3454;
+    background-color: #1a1f2f;
+    border-radius: 14px;
+    padding: 1.1rem 1.3rem;
+    border: 1px solid #2f3445;
+    transition: border-color 0.2s, box-shadow 0.2s;
+    animation: slideUpFade 0.4s ease both;
 }
-[data-testid="stMetricLabel"] { color: #8899bb !important; font-size: 0.85rem !important; }
-[data-testid="stMetricValue"] { color: #d4ff5e !important; font-size: 1.4rem !important; }
+[data-testid="stMetric"]:hover {
+    border-color: #00dbe9;
+    box-shadow: 0 0 0 1px rgba(0, 219, 233, 0.12), 0 6px 24px rgba(0, 219, 233, 0.08);
+}
+[data-testid="stMetricLabel"] {
+    color: #6b7a99 !important;
+    font-size: 0.82rem !important;
+    font-weight: 500 !important;
+}
+[data-testid="stMetricValue"] {
+    color: #00dbe9 !important;
+    font-size: 1.5rem !important;
+    font-weight: 700 !important;
+}
 
-/* Divider */
-hr { border-color: #1e2840 !important; }
+/* ── Divider ── */
+hr { border-color: #2f3445 !important; }
 
-/* Asset breakdown rows */
+/* ── Stitch card (custom sections) ── */
+.stitch-card {
+    background-color: #1a1f2f;
+    border: 1px solid #2f3445;
+    border-radius: 14px;
+    padding: 1.4rem 1.6rem;
+    margin-bottom: 1rem;
+    transition: border-color 0.25s, box-shadow 0.25s;
+    animation: slideUpFade 0.45s ease both;
+}
+.stitch-card:hover {
+    border-color: #00dbe9;
+    box-shadow: 0 0 0 1px rgba(0, 219, 233, 0.1), 0 8px 28px rgba(0, 219, 233, 0.07);
+}
+
+/* ── Asset breakdown rows ── */
 .asset-row {
     display: flex;
     align-items: center;
-    margin-bottom: 0.55rem;
-    gap: 0.75rem;
+    margin-bottom: 0.6rem;
+    gap: 0.8rem;
 }
-.asset-label { width: 120px; color: #b0b8d0; font-size: 0.88rem; }
+.asset-label {
+    width: 120px;
+    color: #a0aec0;
+    font-size: 0.875rem;
+    font-weight: 500;
+}
 .asset-bar-bg {
     flex: 1;
-    background-color: #1e2840;
-    border-radius: 4px;
-    height: 11px;
+    background-color: #252c40;
+    border-radius: 6px;
+    height: 10px;
     overflow: hidden;
 }
 .asset-pct {
     width: 52px;
     text-align: right;
     color: #e8eaf0;
-    font-size: 0.88rem;
+    font-size: 0.875rem;
     font-weight: 600;
 }
 
-/* Page subtitle */
+/* ── Page subtitle ── */
 .subtitle {
-    color: #6a7a99;
-    font-size: 0.93rem;
-    margin-top: -0.4rem;
+    color: #6b7a99;
+    font-size: 0.92rem;
+    margin-top: -0.3rem;
     margin-bottom: 1.8rem;
+    font-weight: 400;
 }
 
-/* Disclaimer */
+/* ── Disclaimer ── */
 .disclaimer {
-    background-color: #1a1500;
-    border: 1px solid #7a6000;
-    border-radius: 10px;
-    padding: 1rem 1.5rem;
-    color: #c8b84e;
-    font-size: 0.85rem;
+    background-color: rgba(0, 219, 233, 0.04);
+    border: 1px solid rgba(0, 219, 233, 0.2);
+    border-radius: 12px;
+    padding: 1.1rem 1.5rem;
+    color: #88c8cc;
+    font-size: 0.84rem;
     margin-top: 1.5rem;
-    line-height: 1.6;
+    line-height: 1.7;
+    animation: slideUpFade 0.5s ease 0.25s both;
+}
+
+/* ── Slider thumb ── */
+[data-testid="stSlider"] [role="slider"] { background-color: #00dbe9 !important; }
+[data-testid="stSlider"] div[data-baseweb="slider"] div[role="slider"] {
+    border-color: #00dbe9 !important;
+}
+
+/* ── Sidebar ── */
+[data-testid="stSidebar"] {
+    background-color: #0e1322 !important;
+    border-right: 1px solid #2f3445;
+}
+[data-testid="stSidebarNav"] a {
+    color: #a0aec0;
+    font-weight: 500;
+    border-radius: 6px;
+    padding: 6px 12px;
+}
+[data-testid="stSidebarNav"] a:hover,
+[data-testid="stSidebarNav"] a[aria-current="page"] {
+    color: #00dbe9;
+    background-color: rgba(0, 219, 233, 0.08);
 }
 </style>
 """, unsafe_allow_html=True)
@@ -284,12 +610,12 @@ hr { border-color: #1e2840 !important; }
 
 def show_input_page() -> None:
     st.markdown(
-        "<h1>📊 AI-Powered Investment Portfolio Recommender</h1>",
+        "<h1>AI-Powered Investment Portfolio Recommender</h1>",
         unsafe_allow_html=True,
     )
     st.markdown(
         '<p class="subtitle">Based on real data from 22,975 U.S. households '
-        '· Federal Reserve Survey of Consumer Finances 2022</p>',
+        '&nbsp;·&nbsp; Federal Reserve Survey of Consumer Finances 2022</p>',
         unsafe_allow_html=True,
     )
 
@@ -390,80 +716,12 @@ def show_input_page() -> None:
 def show_results_page() -> None:
     user_input = st.session_state["user_input"]
     prediction = st.session_state["prediction"]
+    values     = [prediction[col] for col in TARGET_COLS]
 
-    # ── Back button ───────────────────────────────────────────────────────────
-    if st.button("← Start Over"):
-        st.session_state["page"] = "input"
-        st.rerun()
+    # ── Stitch HTML: profile bar + donut + progress bars ─────────────────────
+    components.html(_build_stitch_html(prediction, user_input), height=680, scrolling=False)
 
-    st.markdown("<h1>📈 Your Portfolio Recommendation</h1>", unsafe_allow_html=True)
-
-    # ── Profile summary metrics ───────────────────────────────────────────────
-    risk_profile = (
-        "High Risk Tolerance" if user_input["accepts_high_risk"]
-        else ("Risk Averse" if user_input["avoids_all_risk"] else "Moderate Risk")
-    )
-    m1, m2, m3 = st.columns(3)
-    m1.metric("Age", f"{user_input['age']} years")
-    m2.metric("Annual Income", f"${user_input['annual_income']:,.0f}")
-    m3.metric("Risk Profile", risk_profile)
-
-    st.markdown("---")
-
-    # ── Pie chart + asset breakdown ───────────────────────────────────────────
-    col_chart, col_table = st.columns([55, 45])
-    values = [prediction[col] for col in TARGET_COLS]
-
-    with col_chart:
-        st.markdown("### Recommended Allocation")
-        fig_pie = go.Figure(go.Pie(
-            labels=ASSET_LABELS,
-            values=values,
-            marker=dict(colors=ASSET_COLORS, line=dict(color="#0a0e1a", width=2)),
-            textinfo="label+percent",
-            textposition="outside",
-            hole=0.38,
-            textfont=dict(size=12, color="#e8eaf0"),
-            pull=[0.03] * 6,
-        ))
-        fig_pie.update_layout(
-            paper_bgcolor="rgba(0,0,0,0)",
-            plot_bgcolor="rgba(0,0,0,0)",
-            font=dict(color="#e8eaf0"),
-            legend=dict(
-                orientation="v",
-                bgcolor="rgba(0,0,0,0)",
-                font=dict(color="#e8eaf0", size=11),
-            ),
-            margin=dict(t=20, b=10, l=10, r=10),
-            height=380,
-        )
-        st.plotly_chart(fig_pie, use_container_width=True)
-
-    with col_table:
-        st.markdown("### Asset Breakdown")
-        st.markdown("<br>", unsafe_allow_html=True)
-        for label, col, color in zip(ASSET_LABELS, TARGET_COLS, ASSET_COLORS):
-            pct = prediction[col]
-            st.markdown(
-                f'<div class="asset-row">'
-                f'  <span class="asset-label">{label}</span>'
-                f'  <div class="asset-bar-bg">'
-                f'    <div style="width:{min(pct,100):.1f}%;background:{color};'
-                f'height:11px;border-radius:4px;"></div>'
-                f'  </div>'
-                f'  <span class="asset-pct">{pct:.1f}%</span>'
-                f'</div>',
-                unsafe_allow_html=True,
-            )
-        st.markdown(
-            '<div style="color:#6a7a99;font-size:0.78rem;margin-top:0.8rem;">'
-            'Prediction averaged across demographic groups to remove bias.</div>',
-            unsafe_allow_html=True,
-        )
-
-    # ── Similar profiles comparison ───────────────────────────────────────────
-    st.markdown("---")
+    # ── "How Similar Profiles Invest" — Streamlit Plotly chart ───────────────
     st.markdown("### How Similar Profiles Invest")
 
     features_df          = _load_features()
@@ -474,7 +732,7 @@ def show_results_page() -> None:
             comp_label = f"Avg of {n_sig:,} similar households"
             caption    = (
                 f"Filtered by: age ±7 yrs, same education level, "
-                f"similar income (±30%), same risk profile. n={n_sig:,}"
+                f"similar income (±30%), same risk profile  ·  n={n_sig:,}"
             )
         else:
             comp_label = f"Dataset average (n={abs(n_sig):,})"
@@ -487,7 +745,9 @@ def show_results_page() -> None:
             name="Your Recommendation",
             x=ASSET_LABELS,
             y=values,
-            marker_color=ASSET_COLORS,
+            marker_color="#00dbe9",
+            marker_line_color="#0e1322",
+            marker_line_width=1,
             text=[f"{v:.1f}%" for v in values],
             textposition="outside",
             textfont=dict(size=10, color="#e8eaf0"),
@@ -496,46 +756,54 @@ def show_results_page() -> None:
             name=comp_label,
             x=ASSET_LABELS,
             y=sim_values,
-            marker_color=["rgba(180,200,240,0.18)"] * 6,
-            marker_line_color=["rgba(180,200,240,0.5)"] * 6,
+            marker_color="rgba(0,219,233,0.15)",
+            marker_line_color="rgba(0,219,233,0.4)",
             marker_line_width=1,
             text=[f"{v:.1f}%" for v in sim_values],
             textposition="outside",
-            textfont=dict(size=10, color="#8899bb"),
+            textfont=dict(size=10, color="#6b7a99"),
         ))
         fig_bar.update_layout(
             barmode="group",
             paper_bgcolor="rgba(0,0,0,0)",
             plot_bgcolor="rgba(0,0,0,0)",
-            font=dict(color="#e8eaf0"),
-            xaxis=dict(tickfont=dict(color="#b0b8d0"), gridcolor="#1e2840", linecolor="#1e2840"),
+            font=dict(color="#e8eaf0", family="Geist, sans-serif"),
+            xaxis=dict(tickfont=dict(color="#a0aec0"), gridcolor="#2f3445", linecolor="#2f3445"),
             yaxis=dict(
                 title="Allocation (%)",
-                tickfont=dict(color="#b0b8d0"),
-                gridcolor="#1e2840",
+                tickfont=dict(color="#a0aec0"),
+                gridcolor="#2f3445",
                 zeroline=False,
-                linecolor="#1e2840",
+                linecolor="#2f3445",
             ),
-            legend=dict(bgcolor="rgba(0,0,0,0)", font=dict(color="#e8eaf0", size=11)),
+            legend=dict(bgcolor="rgba(0,0,0,0)", font=dict(color="#a0aec0", size=11)),
             margin=dict(t=30, b=40, l=40, r=20),
-            height=320,
+            height=300,
         )
         st.plotly_chart(fig_bar, use_container_width=True)
         st.caption(caption)
     else:
         st.info("Comparison unavailable — features.csv not found.")
 
-    # ── Disclaimer ─────────────────────────────────────────────────────────────
+    # ── Start Over button ─────────────────────────────────────────────────────
+    st.markdown("<div style='height:2rem;'></div>", unsafe_allow_html=True)
+    col_l, col_c, col_r = st.columns([1, 2, 1])
+    with col_c:
+        if st.button("START OVER →", key="start_over", use_container_width=True):
+            for key in ["page", "user_input", "prediction"]:
+                st.session_state.pop(key, None)
+            st.rerun()
+
+    # ── Disclaimer ────────────────────────────────────────────────────────────
     st.markdown(
-        '<div class="disclaimer">'
-        "⚠️ <strong>Educational Tool Only — Not Financial Advice</strong><br>"
-        "This application was developed as a university course project using historical "
-        "survey data from the U.S. Federal Reserve. Predictions are based on "
-        "population-level statistical patterns and do not account for your full "
-        "financial situation, tax obligations, time horizon, or personal goals. "
-        "<strong>Always consult a licensed financial advisor before making any "
-        "investment decisions.</strong>"
-        "</div>",
+        '<hr style="border-color:#2f3445;margin:2rem 0;">'
+        '<p style="text-align:center;font-size:0.75rem;color:#6b7a99;'
+        'max-width:42rem;margin:0 auto;line-height:1.7;">'
+        "Educational tool only — not financial advice. "
+        "Based on U.S. household data (Federal Reserve SCF 2022). "
+        "Results reflect U.S. market patterns and may not apply to non-U.S. investors. "
+        "Consult a licensed financial advisor before investing."
+        "</p>",
         unsafe_allow_html=True,
     )
 
