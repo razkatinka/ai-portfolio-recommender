@@ -118,8 +118,8 @@ def _predict_averaged(user_input: dict, artifact: dict) -> dict:
 def _similar_profiles(user_input: dict, df: pd.DataFrame) -> tuple[dict, int]:
     """
     Filter features.csv for households with similar age, education, income,
-    and risk profile. Returns (mean_alloc_dict, n).
-    If n < 10, falls back to dataset-wide average; returned n is then negative
+    and risk profile. Returns (median_alloc_dict, n).
+    If n < 10, falls back to dataset-wide median; returned n is then negative
     (abs(n) == full dataset size) to signal the fallback to the caller.
     """
     if df.empty:

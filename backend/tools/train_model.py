@@ -58,6 +58,40 @@ NUMERIC_COLS     = ["age", "education_level", "num_kids", "annual_income"]
 # net_worth is NOT in features.csv (EDA-only column in clean_data.csv)
 BINARY_COLS      = ["is_married", "in_workforce", "is_saver", "accepts_high_risk", "avoids_all_risk"]
 
+# Profile used for the sample prediction printed after training
+_SAMPLE_PROFILE = {
+    "age": 40, "education_level": 3, "is_married": 1, "num_kids": 0,
+    "in_workforce": 1, "race_category": 1, "occupation_type": 1,
+    "annual_income": 75_000, "is_saver": 1,
+    "accepts_high_risk": 1, "avoids_all_risk": 0,
+}
+
+
+# ---------------------------------------------------------------------------
+# Entropy-based sample weights
+# ---------------------------------------------------------------------------
+def compute_entropy_weights(y: pd.DataFrame, floor: float = 0.1) -> np.ndarray:
+    """
+    Shannon entropy of each household's portfolio as a sample weight.
+
+    A portfolio concentrated in one asset (e.g. 95% real estate) has near-zero
+    entropy — the model already learns those well because they dominate the data.
+    A diversified portfolio spread across all 6 classes has maximum entropy ≈ log(6).
+
+    Steps:
+        1. Convert pct → proportion  p_i = pct_i / 100
+        2. H = -Σ p_i · ln(p_i)   (clip p to 1e-9 to avoid log(0))
+        3. Normalize: H_norm = H / ln(n_classes)  →  [0, 1]
+        4. Floor at `floor` so no sample has near-zero influence
+
+    Result: diversified households get weight ≈ 1.0;
+            concentrated households (common in SCF) get weight ≈ floor.
+    """
+    p = np.clip(y.values / 100.0, 1e-9, None)
+    entropy    = -np.sum(p * np.log(p), axis=1)
+    normalized = entropy / np.log(y.shape[1])      # divide by log(6)
+    return np.clip(normalized, floor, 1.0)
+
 
 # ---------------------------------------------------------------------------
 # Step 1 of 5: Load data
@@ -118,6 +152,7 @@ def train_and_evaluate(
     X_test: pd.DataFrame,
     y_train: pd.DataFrame,
     y_test: pd.DataFrame,
+    sample_weight: np.ndarray | None = None,
 ) -> tuple[Pipeline, dict]:
     """
     Build Pipeline -> fit -> predict -> compute per-class metrics.
@@ -140,7 +175,10 @@ def train_and_evaluate(
         ("preprocessor", preprocessor),
         ("model",        MultiOutputRegressor(base_estimator, n_jobs=-1)),
     ])
-    pipeline.fit(X_train, y_train)
+    if sample_weight is not None:
+        pipeline.fit(X_train, y_train, model__sample_weight=sample_weight)
+    else:
+        pipeline.fit(X_train, y_train)
     y_pred = pipeline.predict(X_test)
     print("done.")
 
@@ -269,6 +307,13 @@ def main():
     )
     print(f"      Train: {len(X_train):,} rows   Test: {len(X_test):,} rows")
 
+    print("\n[2.5/5] Computing entropy-based sample weights for training set...")
+    entropy_weights = compute_entropy_weights(y_train)
+    print(f"        weight range: [{entropy_weights.min():.3f}, {entropy_weights.max():.3f}]"
+          f"  mean={entropy_weights.mean():.3f}")
+
+    rf_params = dict(n_estimators=100, min_samples_leaf=5, random_state=42, n_jobs=-1)
+
     print("\n[3/5] Training models...")
     pipeline_A, metrics_A = train_and_evaluate(
         "Model A -- Linear Regression",
@@ -278,25 +323,50 @@ def main():
     )
 
     pipeline_B, metrics_B = train_and_evaluate(
-        "Model B -- Random Forest",
-        RandomForestRegressor(
-            n_estimators=100,    # 100 trees: good accuracy/speed tradeoff
-            min_samples_leaf=5,  # each leaf needs >=5 samples -> prevents overfitting
-            random_state=42,
-            n_jobs=-1,           # use all CPU cores
-        ),
+        "Model B -- RF (unweighted)",
+        RandomForestRegressor(**rf_params),
         build_preprocessor(),
         X_train, X_test, y_train, y_test,
     )
 
+    pipeline_C, metrics_C = train_and_evaluate(
+        "Model C -- RF (entropy-weighted)",
+        RandomForestRegressor(**rf_params),
+        build_preprocessor(),
+        X_train, X_test, y_train, y_test,
+        sample_weight=entropy_weights,
+    )
+
     results = {
-        "Model A -- Linear Regression": metrics_A,
-        "Model B -- Random Forest":     metrics_B,
+        "Model A -- Linear Regression":     metrics_A,
+        "Model B -- RF (unweighted)":       metrics_B,
+        "Model C -- RF (entropy-weighted)": metrics_C,
     }
     best_label = print_comparison_table(results)
 
-    best_pipeline = pipeline_A if "Linear" in best_label else pipeline_B
+    pipeline_map = {
+        "Model A -- Linear Regression":     pipeline_A,
+        "Model B -- RF (unweighted)":       pipeline_B,
+        "Model C -- RF (entropy-weighted)": pipeline_C,
+    }
+    best_pipeline = pipeline_map[best_label]
     save_model(best_pipeline, best_label)
+
+    # ── Sample prediction: 40yo, high-risk, $75k ──────────────────────────
+    print("\n  Sample prediction (age=40, income=$75k, high-risk):")
+    print(f"  {'Asset':<16} {'Unweighted RF':>14} {'Entropy-weighted':>16}")
+    print("  " + "-" * 48)
+    row = pd.DataFrame([_SAMPLE_PROFILE])[FEATURE_COLS]
+    pred_B = pipeline_B.predict(row)[0]
+    pred_C = pipeline_C.predict(row)[0]
+    pred_B = pred_B / pred_B.sum() * 100
+    pred_C = pred_C / pred_C.sum() * 100
+    for col, b, c in zip(TARGET_COLS, pred_B, pred_C):
+        label = col.replace("pct_", "").replace("_", " ").title()
+        diff  = c - b
+        sign  = "+" if diff >= 0 else ""
+        print(f"  {label:<16} {b:>13.1f}%  {c:>13.1f}%  ({sign}{diff:.1f}pp)")
+    print()
 
     print("\n" + "=" * 72)
     print("  Done! Next: Step 3 -- CrewAI tools")
