@@ -73,10 +73,15 @@ OCC_OPTIONS = {
 
 # ── Cached resources ──────────────────────────────────────────────────────────
 
-@st.cache_resource(show_spinner="Loading model…")
+@st.cache_resource(show_spinner="Loading model...")
 def _get_artifact() -> dict:
-    """Load model.pkl once and share across all sessions."""
-    return load_model()
+    try:
+        return load_model()
+    except FileNotFoundError:
+        from backend.tools.train_model import main as train_model
+        train_model()
+        return load_model()
+
 
 
 @st.cache_data(show_spinner=False)
