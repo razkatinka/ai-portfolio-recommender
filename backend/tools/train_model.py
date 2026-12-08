@@ -162,7 +162,7 @@ def train_and_evaluate(
 
     MultiOutputRegressor trains one clone of base_estimator per target column.
     For 6 targets + RandomForest that means 6 separate forests trained in
-    parallel (n_jobs=-1 uses all CPU cores).
+    parallel (n_jobs=1 uses all CPU cores).
 
     Metrics per asset class:
         RMSE  -- Root Mean Squared Error (in percentage points, penalises large errors)
@@ -173,7 +173,7 @@ def train_and_evaluate(
 
     pipeline = Pipeline([
         ("preprocessor", preprocessor),
-        ("model",        MultiOutputRegressor(base_estimator, n_jobs=-1)),
+        ("model",        MultiOutputRegressor(base_estimator, n_jobs=1)),
     ])
     if sample_weight is not None:
         pipeline.fit(X_train, y_train, model__sample_weight=sample_weight)
@@ -312,7 +312,7 @@ def main():
     print(f"        weight range: [{entropy_weights.min():.3f}, {entropy_weights.max():.3f}]"
           f"  mean={entropy_weights.mean():.3f}")
 
-    rf_params = dict(n_estimators=100, min_samples_leaf=5, random_state=42, n_jobs=-1)
+    rf_params = dict(n_estimators=100, min_samples_leaf=5, random_state=42, n_jobs=1)
 
     print("\n[3/5] Training models...")
     pipeline_A, metrics_A = train_and_evaluate(
